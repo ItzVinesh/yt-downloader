@@ -23,8 +23,8 @@ class DownloaderApp:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_NAME)
-        self.root.geometry("760x430")
-        self.root.minsize(720, 420)
+        self.root.geometry("820x560")
+        self.root.minsize(780, 540)
         self.root.configure(bg="#101010")
 
         self.downloading = False
@@ -42,6 +42,7 @@ class DownloaderApp:
 
         self.url_var = tk.StringVar()
         self.path_var = tk.StringVar(value=default_path)
+        self.cookies_var = tk.StringVar(value="")
         self.status_var = tk.StringVar(value="Ready.")
         self.ffmpeg_var = tk.StringVar(value=self.get_ffmpeg_status_text())
 
@@ -130,6 +131,7 @@ class DownloaderApp:
 
         main.columnconfigure(1, weight=1)
 
+        # Header
         ttk.Label(
             main,
             text=APP_NAME,
@@ -143,7 +145,7 @@ class DownloaderApp:
 
         ttk.Label(
             main,
-            text="Downloads the best available YouTube quality when FFmpeg is installed.",
+            text="Downloads best available YouTube quality. Supports cookies for Members-Only / Age-Restricted videos.",
             style="Sub.TLabel"
         ).grid(
             row=1,
@@ -153,7 +155,7 @@ class DownloaderApp:
             pady=(2, 18)
         )
 
-        # URL input
+        # YouTube URL
         ttk.Label(
             main,
             text="YouTube URL"
@@ -253,6 +255,68 @@ class DownloaderApp:
             padx=(2, 0)
         )
 
+        # Cookies file
+        ttk.Label(
+            main,
+            text="Cookies file"
+        ).grid(
+            row=4,
+            column=0,
+            sticky="w",
+            pady=6
+        )
+
+        self.cookies_entry = ttk.Entry(
+            main,
+            textvariable=self.cookies_var
+        )
+
+        self.cookies_entry.grid(
+            row=4,
+            column=1,
+            sticky="ew",
+            padx=(10, 6),
+            pady=6
+        )
+
+        self.cookies_btn = ttk.Button(
+            main,
+            text="Load",
+            command=self.browse_cookies,
+            width=9
+        )
+
+        self.cookies_btn.grid(
+            row=4,
+            column=2,
+            padx=2
+        )
+
+        self.clear_cookies_btn = ttk.Button(
+            main,
+            text="Clear",
+            command=self.clear_cookies,
+            width=9
+        )
+
+        self.clear_cookies_btn.grid(
+            row=4,
+            column=3,
+            padx=(2, 0)
+        )
+
+        ttk.Label(
+            main,
+            text="Optional: Load cookies.txt for Members-Only or Age-Restricted videos.",
+            style="Sub.TLabel"
+        ).grid(
+            row=5,
+            column=0,
+            columnspan=4,
+            sticky="w",
+            pady=(0, 12)
+        )
+
         # Download button
         self.download_btn = ttk.Button(
             main,
@@ -262,11 +326,11 @@ class DownloaderApp:
         )
 
         self.download_btn.grid(
-            row=4,
+            row=6,
             column=0,
             columnspan=4,
             sticky="ew",
-            pady=(18, 10)
+            pady=(12, 10)
         )
 
         # Progress bar
@@ -279,7 +343,7 @@ class DownloaderApp:
         )
 
         self.progress.grid(
-            row=5,
+            row=7,
             column=0,
             columnspan=4,
             sticky="ew",
@@ -298,7 +362,7 @@ class DownloaderApp:
         )
 
         self.status_label.grid(
-            row=6,
+            row=8,
             column=0,
             columnspan=4,
             sticky="w"
@@ -315,7 +379,7 @@ class DownloaderApp:
         )
 
         self.ffmpeg_label.grid(
-            row=7,
+            row=9,
             column=0,
             columnspan=4,
             sticky="w",
@@ -325,10 +389,13 @@ class DownloaderApp:
         self.input_widgets = [
             self.url_entry,
             self.path_entry,
+            self.cookies_entry,
             self.paste_btn,
             self.clear_btn,
             self.browse_btn,
             self.open_btn,
+            self.cookies_btn,
+            self.clear_cookies_btn,
             self.download_btn
         ]
 
@@ -353,6 +420,9 @@ class DownloaderApp:
     def clear_url(self):
         self.url_entry.delete(0, tk.END)
 
+    def clear_cookies(self):
+        self.cookies_var.set("")
+
     def browse_folder(self):
         selected_folder = filedialog.askdirectory(
             title="Select Save Folder",
@@ -361,6 +431,18 @@ class DownloaderApp:
 
         if selected_folder:
             self.path_var.set(selected_folder)
+
+    def browse_cookies(self):
+        selected_file = filedialog.askopenfilename(
+            title="Select cookies.txt file",
+            filetypes=[
+                ("Cookies text file", "*.txt"),
+                ("All files", "*.*")
+            ]
+        )
+
+        if selected_file:
+            self.cookies_var.set(selected_file)
 
     def open_folder(self):
         folder = self.path_var.get().strip()
@@ -409,6 +491,7 @@ class DownloaderApp:
 
         url = self.url_var.get().strip()
         save_path = self.path_var.get().strip()
+        cookies_path = self.cookies_var.get().strip()
 
         if not url:
             messagebox.showwarning(
@@ -440,20 +523,32 @@ class DownloaderApp:
             )
             return
 
+        if cookies_path and not os.path.isfile(cookies_path):
+            messagebox.showerror(
+                "Invalid Cookies File",
+                "The selected cookies file does not exist.\n\n"
+                "Please select a valid cookies.txt file."
+            )
+            return
+
         self.downloading = True
         self.last_ui_update = 0.0
         self.progress["value"] = 0
         self.set_controls_state(False)
-        self.update_status("Starting download...", "#4fc3f7")
+
+        if cookies_path:
+            self.update_status("Starting download using account cookies...", "#4fc3f7")
+        else:
+            self.update_status("Starting download...", "#4fc3f7")
 
         worker = threading.Thread(
             target=self.download_worker,
-            args=(url, save_path),
+            args=(url, save_path, cookies_path),
             daemon=True
         )
         worker.start()
 
-    def download_worker(self, url, save_path):
+    def download_worker(self, url, save_path, cookies_path):
         ffmpeg_available = shutil.which("ffmpeg") is not None
 
         ydl_opts = {
@@ -464,6 +559,11 @@ class DownloaderApp:
             "quiet": True,
             "no_warnings": True
         }
+
+        # Use cookies if provided.
+        # This is required for Members-Only videos and often helps with Age-Restricted videos.
+        if cookies_path and os.path.isfile(cookies_path):
+            ydl_opts["cookiefile"] = cookies_path
 
         if ffmpeg_available:
             ydl_opts.update(
@@ -556,9 +656,36 @@ class DownloaderApp:
     def on_download_error(self, error_message):
         self.update_status("Download failed.", "#ef5350")
 
+        hint = ""
+        lower_error = error_message.lower()
+
+        if "members-only" in lower_error or "join this channel" in lower_error:
+            hint = (
+                "\n\nThis video appears to be Members-Only.\n"
+                "Load a cookies.txt file from a YouTube account that has an active membership "
+                "for this channel."
+            )
+
+        elif (
+            "sign in to confirm your age" in lower_error
+            or "age-restricted" in lower_error
+            or "confirm your age" in lower_error
+        ):
+            hint = (
+                "\n\nThis video appears to be Age-Restricted.\n"
+                "Load a cookies.txt file from a logged-in YouTube account that can view "
+                "age-restricted content."
+            )
+
+        if "cookie" in lower_error:
+            hint += (
+                "\n\nYour cookies file may be expired or invalid.\n"
+                "Export fresh cookies while logged into YouTube and try again."
+            )
+
         messagebox.showerror(
             "Download Error",
-            f"Download failed:\n\n{error_message}"
+            f"Download failed:\n\n{error_message}{hint}"
         )
 
     def on_download_finished(self):
